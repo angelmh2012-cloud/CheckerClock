@@ -1,0 +1,27 @@
+{
+  "name": "checkerclock",
+  "version": "1.0.0",
+  "description": "Reloj checador web con MariaDB: entradas, salidas, comida, turnos nocturnos y cumplimiento de la jornada laboral de 40 horas (LFT, DOF 01-may-2026)",
+  "main": "src/server.js",
+  "license": "Apache-2.0",
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "db:init": "node scripts/init-db.js",
+    "create-admin": "node scripts/create-admin.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cookie-parser": "^1.4.6",
+    "dotenv": "^16.4.5",
+    "exceljs": "^4.4.0",
+    "express": "^4.19.2",
+    "jsonwebtoken": "^9.0.2",
+    "mysql2": "^3.11.0"
+  }
+}

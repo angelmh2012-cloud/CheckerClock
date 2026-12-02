@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reloj checador</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="checker-strip"></div>
+  <div class="kiosk">
+    <p class="brand" id="company">Reloj checador</p>
+    <div class="clock" id="clock" aria-live="off">--:--:--</div>
+    <div class="date" id="date">&nbsp;</div>
+
+    <!-- Paso 1: CURP -->
+    <section class="card" id="step-curp">
+      <form id="curp-form" autocomplete="off">
+        <label for="curp">Captura tu CURP</label>
+        <input id="curp" class="curp-input" maxlength="18" inputmode="text" autocapitalize="characters"
+               spellcheck="false" autocomplete="off" placeholder="18 caracteres" required>
+        <div class="error" id="curp-error" role="alert"></div>
+        <button class="primary" style="width:100%;padding:.9em;margin-top:.4em" id="curp-btn">Continuar</button>
+      </form>
+    </section>
+
+    <!-- Paso 2: elegir acción -->
+    <section class="card hidden" id="step-action">
+      <div class="hello" id="hello"></div>
+      <div class="muted" id="last-info"></div>
+      <div class="error" id="stale-info" role="alert"></div>
+      <div class="actions" id="actions"></div>
+      <div class="error" id="action-error" role="alert"></div>
+      <button class="small" style="margin-top:.8em" id="cancel-action">Cancelar</button>
+    </section>
+
+    <!-- Paso 3: foto de verificación (solo si el sistema la pide) -->
+    <section class="card hidden" id="step-photo">
+      <div class="hello">Verificación de identidad</div>
+      <p class="muted" style="margin:.2em 0">Toma una foto de tu rostro para completar la checada.</p>
+      <div class="video-wrap">
+        <video id="video" autoplay playsinline muted></video>
+        <img id="shot" class="shot hidden" alt="Tu foto">
+      </div>
+      <div class="error" id="photo-error" role="alert"></div>
+      <div class="actions">
+        <button class="primary" id="snap">Tomar foto</button>
+        <button id="retake" class="hidden">Repetir foto</button>
+        <button class="primary hidden" id="send-photo">Confirmar y registrar</button>
+        <label class="hidden" id="file-fallback-label" style="text-align:center">
+          <span class="muted">No se pudo abrir la cámara. Usa la cámara de tu dispositivo:</span>
+          <input type="file" id="file-fallback" accept="image/*" capture="user">
+        </label>
+      </div>
+      <button class="small" style="margin-top:.8em" id="cancel-photo">Cancelar</button>
+      <p class="notice" id="photo-notice"></p>
+    </section>
+
+    <!-- Resultado -->
+    <section class="card hidden" id="step-done">
+      <div class="status-big ok" id="done-title"></div>
+      <div class="hello" id="done-name"></div>
+      <div class="muted" id="done-time"></div>
+      <button style="margin-top:1em" id="done-btn">Listo</button>
+    </section>
+  </div>
+  <a class="admin-link" href="/admin">Administración</a>
+  <script src="/js/kiosk.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+[Unit]
+Description=CheckerClock - reloj checador
+After=network.target mariadb.service
+Wants=mariadb.service
+
+[Service]
+Type=simple
+User=checkerclock
+Group=checkerclock
+WorkingDirectory=/opt/checkerclock
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node src/server.js
+Restart=on-failure
+RestartSec=5
+# Endurecimiento básico
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/checkerclock/uploads
+
+[Install]
+WantedBy=multi-user.target
+
+# Preparación (una sola vez):
+#   sudo useradd --system --home /opt/checkerclock --shell /usr/sbin/nologin checkerclock
+#   sudo chown -R checkerclock:checkerclock /opt/checkerclock
+#   sudo chmod 600 /opt/checkerclock/.env
