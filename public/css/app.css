@@ -1,0 +1,127 @@
+:root {
+  --bg: #14161a;
+  --panel: #1d2026;
+  --panel-2: #252932;
+  --line: #333845;
+  --text: #eceff4;
+  --muted: #9aa3b2;
+  --accent: #f5c518;
+  --accent-ink: #1a1500;
+  --ok: #3ecf8e;
+  --warn: #f59e0b;
+  --bad: #ef5b5b;
+  --radius: 10px;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: light) {
+  :root.auto-theme {
+    --bg: #f3f4f6; --panel: #ffffff; --panel-2: #eef0f3; --line: #d7dbe2;
+    --text: #1b1f27; --muted: #5d6676; --accent-ink: #1a1500;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  background: var(--bg); color: var(--text);
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+/* Franja de tablero de ajedrez (el sello "checker") */
+.checker-strip {
+  height: 14px;
+  background:
+    conic-gradient(var(--accent) 25%, var(--bg) 0 50%, var(--accent) 0 75%, var(--bg) 0) 0 0 / 28px 28px;
+}
+h1, h2, h3 { margin: 0 0 .5em; line-height: 1.2; }
+h2 { font-size: 1.25rem; }
+a { color: var(--accent); }
+button, input, select, textarea { font: inherit; color: inherit; }
+button {
+  cursor: pointer; border: 1px solid var(--line); background: var(--panel-2);
+  padding: .55em 1em; border-radius: 8px;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+button.danger { color: var(--bad); }
+button.small { padding: .25em .6em; font-size: .85rem; }
+input, select, textarea {
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: .55em .7em; width: 100%;
+}
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: .25em; }
+.field { margin-bottom: .9em; }
+.check { display: flex; align-items: center; gap: .5em; color: var(--text); font-size: 1rem; }
+.check input { width: auto; }
+.row { display: flex; gap: .75em; flex-wrap: wrap; align-items: flex-end; }
+.row > .field { flex: 1 1 160px; margin-bottom: 0; }
+.muted { color: var(--muted); }
+.hidden { display: none !important; }
+.badge {
+  display: inline-block; padding: .1em .6em; border-radius: 999px; font-size: .8rem; font-weight: 600;
+  border: 1px solid var(--line);
+}
+.badge.ok { color: var(--ok); border-color: var(--ok); }
+.badge.warn { color: var(--warn); border-color: var(--warn); }
+.badge.bad { color: var(--bad); border-color: var(--bad); }
+.error { color: var(--bad); min-height: 1.4em; }
+
+/* ---------- Checador (kiosko) ---------- */
+.kiosk { max-width: 560px; margin: 0 auto; padding: 1.2rem 1rem 3rem; text-align: center; }
+.kiosk .brand { color: var(--muted); letter-spacing: .12em; text-transform: uppercase; font-size: .85rem; margin: .6rem 0 0; }
+.clock {
+  font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: clamp(3rem, 14vw, 5.2rem);
+  font-weight: 700; letter-spacing: .02em; margin: .1em 0 0;
+}
+.date { color: var(--muted); margin-bottom: 1.2rem; }
+.date::first-letter { text-transform: uppercase; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.2rem; text-align: left; }
+.kiosk .card { text-align: center; }
+.curp-input { text-align: center; font-family: var(--mono); font-size: 1.3rem; letter-spacing: .08em; text-transform: uppercase; }
+.actions { display: grid; gap: .7em; margin-top: 1em; }
+.actions button { padding: 1em; font-size: 1.15rem; }
+.hello { font-size: 1.4rem; font-weight: 700; margin-bottom: .2em; }
+.status-big { font-size: 1.6rem; font-weight: 800; margin: .3em 0; }
+.status-big.ok { color: var(--ok); }
+.video-wrap { position: relative; background: #000; border-radius: var(--radius); overflow: hidden; margin: .8em 0; aspect-ratio: 4/3; }
+.video-wrap video, .video-wrap img { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+.video-wrap img.shot { transform: none; }
+.notice { font-size: .8rem; color: var(--muted); margin-top: 1em; }
+.admin-link { position: fixed; right: 12px; bottom: 10px; font-size: .8rem; color: var(--muted); }
+
+/* ---------- Administración ---------- */
+.app { display: grid; grid-template-columns: 220px 1fr; min-height: calc(100vh - 14px); }
+.side { background: var(--panel); border-right: 1px solid var(--line); padding: 1rem .8rem; }
+.side .logo { font-weight: 800; letter-spacing: .04em; margin-bottom: 1rem; }
+.side .logo span { color: var(--accent); }
+.side nav button { display: block; width: 100%; text-align: left; margin-bottom: .3em; background: transparent; border-color: transparent; }
+.side nav button.active { background: var(--panel-2); border-color: var(--accent); color: var(--accent); }
+.side .who { margin-top: 1.2rem; font-size: .85rem; color: var(--muted); }
+main { padding: 1.2rem 1.5rem 3rem; min-width: 0; }
+.toolbar { display: flex; gap: .6em; flex-wrap: wrap; align-items: center; margin-bottom: 1rem; }
+.toolbar h2 { margin: 0 auto 0 0; }
+.table-wrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+th, td { padding: .55em .8em; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+tr.voided td { opacity: .45; text-decoration: line-through; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.cell-actions { white-space: nowrap; display: flex; gap: .35em; }
+dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.2rem; width: min(560px, 94vw); max-height: 92vh; overflow: auto; }
+dialog::backdrop { background: rgba(0, 0, 0, .6); }
+dialog .buttons { display: flex; gap: .6em; justify-content: flex-end; margin-top: 1em; }
+.days-grid { display: grid; grid-template-columns: 70px 1fr 1fr; gap: .4em .6em; align-items: center; margin-bottom: .8em; }
+.report-card { margin-bottom: 1.4rem; }
+.report-card h3 { margin-bottom: .4em; }
+.alerts { margin: .4em 0 0; padding-left: 1.1em; color: var(--warn); font-size: .85rem; }
+.login { max-width: 360px; margin: 12vh auto; padding: 0 1rem; }
+.note { background: var(--panel-2); border-left: 3px solid var(--accent); padding: .7em 1em; border-radius: 6px; font-size: .88rem; color: var(--muted); margin-bottom: 1rem; }
+@media (max-width: 800px) {
+  .app { grid-template-columns: 1fr; }
+  .side { border-right: 0; border-bottom: 1px solid var(--line); }
+  .side nav { display: flex; flex-wrap: wrap; gap: .3em; }
+  .side nav button { width: auto; }
+  main { padding: 1rem .8rem 3rem; }
+}

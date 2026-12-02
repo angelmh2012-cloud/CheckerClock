@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Administración · Reloj checador</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="checker-strip"></div>
+
+  <section id="login-view" class="login hidden">
+    <h2>Administración</h2>
+    <form id="login-form" class="card">
+      <div class="field"><label for="u">Usuario</label><input id="u" autocomplete="username" required></div>
+      <div class="field"><label for="p">Contraseña</label><input id="p" type="password" autocomplete="current-password" required></div>
+      <div class="error" id="login-error" role="alert"></div>
+      <button class="primary" style="width:100%">Entrar</button>
+    </form>
+    <p><a href="/">← Ir al checador</a></p>
+  </section>
+
+  <div id="app-view" class="app hidden">
+    <aside class="side">
+      <div class="logo">CHECKER<span>CLOCK</span></div>
+      <nav id="nav"></nav>
+      <div class="who"><div id="who"></div><button class="small" id="logout" style="margin-top:.5em">Cerrar sesión</button></div>
+      <p class="who"><a href="/">Ir al checador</a></p>
+    </aside>
+    <main id="main"></main>
+  </div>
+
+  <dialog id="dlg"></dialog>
+  <script src="/js/admin.js"></script>
+</body>
+</html>
