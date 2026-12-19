@@ -1,6 +1,6 @@
 'use strict';
 const express = require('express');
-const ExcelJS = require('exceljs');
+const writeXlsx = require('write-excel-file/node');
 const { pool } = require('../db');
 const config = require('../config');
 const { wrap, httpError, requireAuth } = require('../middleware');
@@ -84,22 +84,27 @@ router.get('/hours', wrap(async (req, res) => {
   const stamp = `${rep.from}_${rep.to}`;
 
   if (format === 'xlsx') {
-    const wb = new ExcelJS.Workbook();
-    wb.creator = 'CheckerClock';
-    for (const [name, rows] of [['Resumen semanal', weeklyRows(rep)], ['Detalle diario', dailyRows(rep)]]) {
-      const ws = wb.addWorksheet(name);
+    const sheets = [['Resumen semanal', weeklyRows(rep)], ['Detalle diario', dailyRows(rep)]].map(([name, rows]) => {
       const cols = rows.length ? Object.keys(rows[0]) : ['Sin datos en el rango'];
-      ws.columns = cols.map((c) => ({ header: c, key: c, width: Math.max(14, Math.min(60, c.length + 4)) }));
-      rows.forEach((r) => ws.addRow(r));
-      ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-      ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F2937' } };
-      ws.views = [{ state: 'frozen', ySplit: 1 }];
-      if (rows.length) ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } };
-    }
+      const head = cols.map((c) => ({ value: c, type: String, fontWeight: 'bold', textColor: '#FFFFFF', backgroundColor: '#1F2937' }));
+      // Los valores se escriben con tipo explícito (texto o número): nunca se interpretan como fórmulas.
+      const body = rows.map((r) => cols.map((c) => {
+        const v = r[c];
+        if (v == null || v === '') return null;
+        return typeof v === 'number' && Number.isFinite(v) ? { value: v, type: Number } : { value: String(v), type: String };
+      }));
+      return {
+        sheet: name,
+        data: [head, ...body],
+        columns: cols.map((c) => ({ width: Math.max(14, Math.min(60, c.length + 4)) })),
+        stickyRowsCount: 1,
+        ...(rows.length ? { autoFilter: { from: { row: 1, column: 1 }, to: { row: rows.length + 1, column: cols.length } } } : {}),
+      };
+    });
+    const buf = await writeXlsx(sheets).toBuffer();
     res.set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.set('Content-Disposition', `attachment; filename="horas_${stamp}.xlsx"`);
-    await wb.xlsx.write(res);
-    return res.end();
+    return res.send(buf);
   }
 
   if (format === 'csv') {
