@@ -33,6 +33,10 @@ app.use('/api/kiosk', require('./routes/kiosk'));
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/admin', require('./routes/admin'));
 app.use('/api/reports', require('./routes/reports'));
+app.use('/api/org', require('./routes/org'));
+app.use('/api/hr', require('./routes/hr'));
+app.use('/api/closures', require('./routes/closures'));
+app.use('/api/compliance', require('./routes/compliance'));
 app.get('/api/health', async (req, res) => {
   try { await pool.query('SELECT 1'); res.json({ ok: true }); } catch (e) { res.status(503).json({ ok: false }); }
 });

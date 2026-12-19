@@ -17,6 +17,10 @@ async function getSettings() {
     weekStart: parseInt(m.week_start ?? '1', 10) || 1,
     photoRetentionDays: parseInt(m.photo_retention_days ?? '90', 10),
     companyName: m.company_name || 'CheckerClock',
+    employerName: m.employer_name || '',
+    employerRfc: m.employer_rfc || '',
+    requireClock: (m.require_clock ?? '0') === '1',
+    correctionDays: parseInt(m.correction_days ?? '15', 10) || 15,
   };
 }
 

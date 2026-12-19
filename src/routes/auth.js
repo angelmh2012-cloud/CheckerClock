@@ -36,6 +36,10 @@ router.post('/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-router.get('/me', requireAuth, (req, res) => res.json({ user: req.admin, tz: config.tz }));
+router.get('/me', requireAuth, wrap(async (req, res) => {
+  const [rows] = await pool.query(
+    'SELECT a.department_id, d.name AS department FROM admins a LEFT JOIN departments d ON d.id = a.department_id WHERE a.id = ?', [req.admin.id]);
+  res.json({ user: { ...req.admin, department_id: rows[0] ? rows[0].department_id : null, department: rows[0] ? rows[0].department : null }, tz: config.tz });
+}));
 
 module.exports = router;

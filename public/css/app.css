@@ -125,3 +125,32 @@ dialog .buttons { display: flex; gap: .6em; justify-content: flex-end; margin-to
   .side nav button { width: auto; }
   main { padding: 1rem .8rem 3rem; }
 }
+
+/* ---- v2: navegación agrupada, avisos, filtros, gráfica y impresión ---- */
+.nav-group { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: .9rem 0 .3rem .4rem; }
+.note.warn { border-left-color: var(--warn); }
+.pin-big { font-size: 2.4rem; letter-spacing: .3em; font-weight: 800; text-align: center; padding: .5em; background: var(--panel-2); border-radius: 8px; margin: .6em 0; font-family: ui-monospace, monospace; }
+.filters { align-items: flex-end; margin-bottom: 1rem; gap: .8em; flex-wrap: wrap; }
+.filters .field { min-width: 150px; }
+label.inline { display: inline-flex; align-items: center; gap: .4em; }
+.cell-actions { display: flex; gap: .4em; flex-wrap: wrap; }
+.total-row td { font-weight: 700; background: var(--panel-2); }
+.bars { display: flex; align-items: flex-end; gap: 6px; margin-top: .6rem; min-height: 130px; overflow-x: auto; }
+.bar-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 38px; }
+.bar { width: 26px; background: var(--accent); border-radius: 4px 4px 0 0; }
+.bar-val { font-size: .7rem; color: var(--muted); }
+.bar-lbl { font-size: .68rem; color: var(--muted); margin-top: 3px; }
+@media print {
+  .side, .no-print, .toolbar button, .toolbar a, .filters, dialog, .toast { display: none !important; }
+  body { background: #fff; color: #000; }
+  .app, #app-view { display: block !important; }
+  main { padding: 0; }
+  .card, .table-wrap { border-color: #999; background: #fff; box-shadow: none; }
+  th, td { color: #000 !important; }
+  .toolbar h2 { display: block; }
+  .badge { border-color: #555 !important; color: #000 !important; }
+}
+.rec-list { max-height: 240px; overflow-y: auto; font-size: .9rem; border: 1px solid var(--line); border-radius: 8px; }
+.rec-row { padding: .4em .7em; border-bottom: 1px solid var(--line); }
+.rec-void { color: var(--muted); text-decoration: line-through; }
+main h3 { margin: 1.4rem 0 .5rem; }

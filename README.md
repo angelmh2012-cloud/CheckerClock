@@ -16,6 +16,31 @@ Stack: **Node.js + Express** · **MariaDB** (XAMPP hoy, Ubuntu Server / Proxmox 
 | Jornada legal | Tabla por año (2026–2030) editable: tope semanal, horas extra, límites diarios. |
 | Seguridad | Login con bcrypt, roles *administrador* / *solo consulta*, bitácora de acciones, límite de intentos, fotos fuera de la carpeta pública. |
 
+## Administración, departamentos y normativa laboral (v2)
+
+Si ya tenías la versión anterior, ejecuta `npm run db:init` otra vez: es idempotente, conserva tus datos y migra el texto libre de departamento al catálogo.
+
+| Módulo (menú de `/admin`) | Qué hace |
+|---|---|
+| **Departamentos** | Catálogo en árbol (padre/hijo), responsable, horario predeterminado para altas nuevas y permisos por departamento. |
+| **Relojes** | Cada tablet/PC de checado es un reloj con su propio token (solo se guarda su hash; se muestra una vez). Enlace de activación `https://servidor/?r=TOKEN`. Con `exigir reloj` en Configuración se rechazan checadas de dispositivos no registrados. |
+| **Incidencias** | Vacaciones, permisos, incapacidades y faltas con aprobación y motivo; justifican la ausencia en los reportes. |
+| **Vacaciones** | Saldo por persona y periodo (LFT art. 76, 79, 80, 81): días que corresponden, tomados, pendientes y vencidos; prima vacacional de 25 %. |
+| **Festivos** | Días de descanso obligatorio del art. 74 generados por año. |
+| **Solicitudes** | Las personas consultan sus últimos 30 días en el checador (CURP + PIN de 6 dígitos que genera el administrador) y piden correcciones (art. 132 fr. XXXIV). |
+| **Cierres e histórico** | Reportes gerenciales guardados e **inalterables** (huella SHA-256), con verificación, comparación contra el cálculo actual, exportación y anulación con motivo. |
+| **Descansos y pagos** | Domingos (prima 25 %, art. 71), descanso semanal trabajado (art. 73), festivos (art. 75), semanas sin descanso (art. 69) y faltas. |
+| **Registro de jornada** | Datos del registro electrónico (patrón, trabajador, CURP, puesto, inicio/fin, horas ordinarias y extra, descanso, incidencias) en CSV/JSON/PDF. |
+| **Cumplimiento STPS** | Panel con lo que está cubierto y lo que falta, con las fuentes consultadas. |
+
+**Roles:** `admin` (todo), `viewer` (solo lectura) y `manager` (jefe de área: ve y atiende incidencias/solicitudes solo de su departamento y subdepartamentos).
+
+**Dónde están los usuarios del panel:** tabla `admins` de la base `checkerclock`. La contraseña se guarda como hash bcrypt (no se puede recuperar, solo reemplazar). Para crear o restablecer: `npm run create-admin -- admin "Nombre Completo"`.
+
+**Sello de checadas:** cada checada nueva lleva un sello HMAC (`SEAL_SECRET`); el cierre y *Verificar integridad* detectan filas alteradas directamente en la base de datos. Las checadas anteriores a esta versión quedan "sin sello".
+
+> **Aviso legal importante.** Las reglas de vacaciones, descansos y el calendario de obligatoriedad del registro electrónico (grandes empresas 1-may-2027, medianas 2029, pequeñas 2030, micro exentas) provienen de la LFT y de resúmenes de fuentes secundarias de las disposiciones de la STPS; **no se contrastaron con el texto del DOF**. Verifícalas con tu abogado laboralista antes de usarlas en nómina o ante una inspección. El sistema no calcula salarios.
+
 ## Cómo se cuentan las horas
 
 - Una **sesión** va de una ENTRADA a su SALIDA, aunque cruce la medianoche. Sus horas se asignan al **día (y semana) de la entrada**: un turno de domingo 22:00 a lunes 05:00 cuenta el domingo.

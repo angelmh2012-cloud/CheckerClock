@@ -10,6 +10,7 @@
   <div class="checker-strip"></div>
   <div class="kiosk">
     <p class="brand" id="company">Reloj checador</p>
+    <p class="muted" id="clock-name" style="margin:0"></p>
     <div class="clock" id="clock" aria-live="off">--:--:--</div>
     <div class="date" id="date">&nbsp;</div>
 
@@ -23,6 +24,9 @@
         <button class="primary" style="width:100%;padding:.9em;margin-top:.4em" id="curp-btn">Continuar</button>
       </form>
     </section>
+
+    <div class="error hidden" id="unauth" role="alert" style="text-align:center;margin:.5em 0">Este dispositivo no está registrado como punto de checado. Pide a administración el enlace de activación.</div>
+    <p style="text-align:center"><button class="small" id="mine-link" type="button">Consultar mis registros / pedir corrección</button></p>
 
     <!-- Paso 2: elegir acción -->
     <section class="card hidden" id="step-action">
@@ -54,6 +58,38 @@
       </div>
       <button class="small" style="margin-top:.8em" id="cancel-photo">Cancelar</button>
       <p class="notice" id="photo-notice"></p>
+    </section>
+
+    <!-- Consulta del trabajador -->
+    <section class="card hidden" id="step-mine">
+      <form id="mine-form" autocomplete="off">
+        <div class="hello">Consultar mis registros</div>
+        <label for="mine-curp">CURP</label>
+        <input id="mine-curp" class="curp-input" maxlength="18" autocapitalize="characters" spellcheck="false" required>
+        <label for="mine-pin">PIN de 6 dígitos</label>
+        <input id="mine-pin" class="curp-input" type="password" inputmode="numeric" maxlength="6" pattern="\d{6}" autocomplete="off" required>
+        <div class="error" id="mine-error" role="alert"></div>
+        <button class="primary" style="width:100%;padding:.9em;margin-top:.4em">Ver mis registros</button>
+        <button class="small" type="button" id="mine-cancel" style="margin-top:.6em">Cancelar</button>
+        <p class="notice">Si no tienes PIN o lo olvidaste, pídelo a administración.</p>
+      </form>
+    </section>
+
+    <section class="card hidden" id="step-records">
+      <div class="hello" id="rec-hello"></div>
+      <div id="rec-list" class="rec-list"></div>
+      <form id="corr-form" style="margin-top:1em">
+        <strong>¿Algo está mal? Pide una corrección</strong>
+        <p class="muted" style="margin:.2em 0">Tienes <span id="corr-days">15</span> días para solicitarla.</p>
+        <label for="corr-date">Día a corregir</label>
+        <input id="corr-date" type="date" required>
+        <label for="corr-desc">¿Qué pasó? (10 a 500 caracteres)</label>
+        <textarea id="corr-desc" rows="3" maxlength="500" required></textarea>
+        <div class="error" id="corr-error" role="alert"></div>
+        <div class="ok" id="corr-ok" role="status" style="color:var(--ok)"></div>
+        <button class="primary" style="margin-top:.4em">Enviar solicitud</button>
+      </form>
+      <button style="margin-top:.8em" id="rec-close" type="button">Salir</button>
     </section>
 
     <!-- Resultado -->

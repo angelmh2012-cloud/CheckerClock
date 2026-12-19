@@ -3,6 +3,11 @@
   // ------------------------------------------------------------ utilidades
   const $ = (id) => document.getElementById(id);
   /** Constructor de nodos seguro: todo el texto va como textContent (nunca innerHTML). */
+  // replaceChildren con valores vacíos (null/false) no debe pintar la palabra "null"
+  {
+    const main = document.getElementById('main') || document.querySelector('main');
+    if (main) { const orig = main.replaceChildren.bind(main); main.replaceChildren = (...k) => orig(...k.flat().filter((x) => x != null && x !== false)); }
+  }
   function h(tag, attrs, ...kids) {
     const el = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs || {})) {
@@ -19,9 +24,11 @@
     }
     return el;
   }
-  const state = { user: null, tz: 'America/Mexico_City', view: 'status', employees: [], schedules: [] };
+  const state = { user: null, tz: 'America/Mexico_City', view: 'status', employees: [], schedules: [], departments: [] };
   const canWrite = () => state.user && state.user.role === 'admin';
   const isAdmin = canWrite;
+  const isManager = () => state.user && state.user.role === 'manager';
+  const ROLE_LABEL = { admin: 'administrador', viewer: 'solo consulta', manager: 'jefe de área' };
 
   async function api(method, url, body) {
     const r = await fetch(url, {
@@ -113,13 +120,24 @@
   });
   $('logout').addEventListener('click', async () => { await api('POST', '/api/auth/logout'); showLogin(); });
 
+  // [id, etiqueta, restricción]: 'admin' = solo administrador; 'staff' = no disponible para jefes de área
   const NAV = [
-    ['status', 'Resumen'], ['employees', 'Personas'], ['schedules', 'Horarios'], ['punches', 'Checadas'],
-    ['reports', 'Reportes'], ['legal', 'Jornada legal'], ['settings', 'Configuración'], ['users', 'Usuarios', true], ['audit', 'Bitácora', true],
+    ['Operación', [['status', 'Resumen'], ['punches', 'Checadas'], ['incidents', 'Incidencias'], ['corrections', 'Solicitudes']]],
+    ['Organización', [['employees', 'Personas'], ['departments', 'Departamentos'], ['schedules', 'Horarios', 'staff'], ['clocks', 'Relojes', 'staff']]],
+    ['Normativa', [['vacations', 'Vacaciones'], ['holidays', 'Festivos', 'staff'], ['legal', 'Jornada legal', 'staff'], ['compliance', 'Cumplimiento STPS', 'staff']]],
+    ['Reportes', [['reports', 'Horas y jornada'], ['labor', 'Descansos y pagos'], ['closures', 'Cierres e histórico'], ['registry', 'Registro de jornada', 'staff']]],
+    ['Sistema', [['settings', 'Configuración', 'staff'], ['users', 'Usuarios', 'admin'], ['audit', 'Bitácora', 'admin']]],
   ];
+  const navAllowed = (n) => !n[2] || (n[2] === 'admin' ? isAdmin() : !isManager());
   function renderNav() {
-    $('nav').replaceChildren(...NAV.filter((n) => !n[2] || isAdmin()).map(([id, label]) =>
-      h('button', { class: state.view === id ? 'active' : '', onclick: () => go(id) }, label)));
+    const kids = [];
+    for (const [group, items] of NAV) {
+      const vis = items.filter(navAllowed);
+      if (!vis.length) continue;
+      kids.push(h('div', { class: 'nav-group' }, group));
+      vis.forEach(([id, label]) => kids.push(h('button', { class: state.view === id ? 'active' : '', onclick: () => go(id) }, label)));
+    }
+    $('nav').replaceChildren(...kids);
   }
   async function go(view) { state.view = view; renderNav(); $('main').replaceChildren(h('p', { class: 'muted' }, 'Cargando…')); try { await VIEWS[view](); } catch (e) { $('main').replaceChildren(h('div', { class: 'error' }, e.message)); } }
 
@@ -129,21 +147,27 @@
       state.user = me.user; state.tz = me.tz;
     } catch (e) { showLogin(); return; }
     $('login-view').classList.add('hidden'); $('app-view').classList.remove('hidden');
-    $('who').textContent = `${state.user.name} (${state.user.role === 'admin' ? 'administrador' : 'consulta'})`;
+    $('who').textContent = `${state.user.name} (${ROLE_LABEL[state.user.role]})${state.user.department ? ' · ' + state.user.department : ''}`;
     await go(state.view);
   }
   async function loadLists() {
-    [state.employees, state.schedules] = await Promise.all([api('GET', '/api/admin/employees'), api('GET', '/api/admin/schedules')]);
+    [state.employees, state.schedules, state.departments] = await Promise.all([
+      api('GET', '/api/admin/employees'), api('GET', '/api/admin/schedules'), api('GET', '/api/org/departments')]);
   }
 
   // ------------------------------------------------------------ vistas
   const VIEWS = {};
 
   VIEWS.status = async () => {
-    const rows = await api('GET', '/api/reports/status');
+    const [rows, pendInc, pendCor] = await Promise.all([
+      api('GET', '/api/reports/status'), api('GET', '/api/hr/incidents?status=pendiente'), api('GET', '/api/hr/corrections?status=pendiente')]);
     const stateBadge = (s) => s === 'dentro' ? badge('Dentro', 'ok') : s === 'comiendo' ? badge('Comiendo', 'warn') : badge('Fuera');
     $('main').replaceChildren(
       h('div', { class: 'toolbar' }, h('h2', null, 'Quién está dentro'), h('button', { onclick: () => go('status') }, 'Actualizar')),
+      (pendInc.length || pendCor.length) ? h('div', { class: 'note warn' }, 'Pendiente de atender: ',
+        pendInc.length ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); go('incidents'); } }, `${pendInc.length} incidencia(s) por aprobar`) : null,
+        pendInc.length && pendCor.length ? ' · ' : null,
+        pendCor.length ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); go('corrections'); } }, `${pendCor.length} solicitud(es) de corrección`) : null) : null,
       h('div', { class: 'note' }, `Dentro: ${rows.filter((r) => r.state === 'dentro').length} · Comiendo: ${rows.filter((r) => r.state === 'comiendo').length} · Fuera: ${rows.filter((r) => r.state === 'fuera').length}`),
       table([
         { label: 'No.', key: 'employee_code' }, { label: 'Nombre', key: 'full_name' }, { label: 'Departamento', render: (r) => r.department || '' },
@@ -155,36 +179,70 @@
   // ---- Personas
   VIEWS.employees = async () => {
     await loadLists();
-    const toolbar = h('div', { class: 'toolbar' }, h('h2', null, 'Personas'),
-      canWrite() ? h('button', { class: 'primary', onclick: () => employeeForm() }, '+ Nueva persona') : null);
-    $('main').replaceChildren(toolbar, table([
-      { label: 'No.', key: 'employee_code' }, { label: 'Nombre', key: 'full_name' }, { label: 'CURP', render: (r) => h('code', null, r.curp) },
-      { label: 'Departamento', render: (r) => r.department || '' }, { label: 'Horario actual', render: (r) => r.schedule_name || h('span', { class: 'muted' }, 'Sin horario') },
-      { label: 'Estado', render: (r) => r.active ? badge('Activa', 'ok') : badge('Inactiva') },
-      { label: '', render: (r) => canWrite() ? h('div', { class: 'cell-actions' },
-        h('button', { class: 'small', onclick: () => employeeForm(r) }, 'Editar'),
-        h('button', { class: 'small', onclick: () => employeeSchedules(r) }, 'Horarios')) : null },
-    ], state.employees, { empty: 'Aún no hay personas. Crea la primera con “Nueva persona”.' }));
+    const q = h('input', { type: 'search', placeholder: 'Buscar por nombre, número, CURP, puesto o departamento…', 'aria-label': 'Buscar personas' });
+    const inactive = h('input', { type: 'checkbox' });
+    const out = h('div');
+    const draw = () => {
+      const t = q.value.trim().toLowerCase();
+      const rows = state.employees.filter((e) => (inactive.checked || e.active) && (!t || [e.employee_code, e.full_name, e.curp, e.department, e.job_title].join(' ').toLowerCase().includes(t)));
+      out.replaceChildren(table([
+        { label: 'No.', key: 'employee_code' }, { label: 'Nombre', key: 'full_name' }, { label: 'CURP', render: (r) => h('code', null, r.curp) },
+        { label: 'Puesto', render: (r) => r.job_title || h('span', { class: 'muted' }, '—') },
+        { label: 'Departamento', render: (r) => r.department || '' },
+        { label: 'Horario actual', render: (r) => r.schedule_name || h('span', { class: 'muted' }, 'Sin horario') },
+        { label: 'PIN', render: (r) => r.has_pin ? badge('Sí', 'ok') : badge('No') },
+        { label: 'Estado', render: (r) => r.active ? badge('Activa', 'ok') : badge('Baja' + (r.ended_on ? ' ' + r.ended_on : '')) },
+        { label: '', render: (r) => canWrite() ? h('div', { class: 'cell-actions' },
+          h('button', { class: 'small', onclick: () => employeeForm(r) }, 'Editar'),
+          h('button', { class: 'small', onclick: () => employeeSchedules(r) }, 'Horarios'),
+          r.active ? h('button', { class: 'small', onclick: () => employeePin(r) }, 'PIN') : null) : null },
+      ], rows, { empty: 'Sin resultados. Crea la primera persona con “Nueva persona”.' }));
+    };
+    q.addEventListener('input', draw); inactive.addEventListener('change', draw);
+    $('main').replaceChildren(
+      h('div', { class: 'toolbar' }, h('h2', null, 'Personas'),
+        canWrite() ? h('button', { class: 'primary', onclick: () => employeeForm() }, '+ Nueva persona') : null),
+      h('div', { class: 'row filters' }, h('div', { class: 'field' }, q), h('label', { class: 'check' }, inactive, 'Mostrar bajas')),
+      isManager() ? h('div', { class: 'note' }, `Ves solo al personal de ${state.user.department || 'tu departamento'} y sus subdepartamentos.`) : null,
+      out);
+    draw();
   };
   function employeeForm(emp) {
     const isNew = !emp;
+    const deptOpts = [{ value: '', label: '— Sin departamento —' }, ...state.departments.filter((d) => d.active || d.id === emp?.department_id)
+      .map((d) => ({ value: d.id, label: `${'— '.repeat(d.depth)}${d.name}` }))];
     const fields = [
       { name: 'employee_code', label: 'Número de empleado', value: emp?.employee_code, required: true, maxlength: 30 },
       { name: 'curp', label: 'CURP', value: emp?.curp, required: true, maxlength: 18, help: 'Con la CURP se identifica la persona en el checador.' },
       { name: 'full_name', label: 'Nombre completo', value: emp?.full_name, required: true, maxlength: 150 },
-      { name: 'department', label: 'Departamento', value: emp?.department, maxlength: 100 },
-      { name: 'hired_on', label: 'Fecha de ingreso', type: 'date', value: emp?.hired_on },
+      { name: 'job_title', label: 'Puesto', value: emp?.job_title, maxlength: 100, help: 'Dato que debe contener el registro electrónico de jornada.' },
+      { name: 'department_id', label: 'Departamento', type: 'select', value: emp?.department_id ?? '', options: deptOpts },
+      { name: 'hired_on', label: 'Fecha de ingreso', type: 'date', value: emp?.hired_on, help: 'Se usa para calcular antigüedad y vacaciones (art. 76 LFT).' },
     ];
-    if (isNew) fields.push({ name: 'schedule_id', label: 'Horario inicial', type: 'select', value: '', options: [{ value: '', label: '— Sin horario —' }, ...state.schedules.filter((s) => s.active).map((s) => ({ value: s.id, label: s.name }))] });
-    else fields.push({ name: 'active', label: 'Persona activa', type: 'checkbox', value: !!emp.active });
+    if (isNew) fields.push({ name: 'schedule_id', label: 'Horario inicial', type: 'select', value: '', options: [{ value: '', label: '— Horario predeterminado del departamento (si lo tiene) —' }, ...state.schedules.filter((s) => s.active).map((s) => ({ value: s.id, label: s.name }))] });
+    fields.push(
+      { name: 'registry_exempt', label: 'Exceptuada del registro electrónico (p. ej. personal de confianza con autonomía de horario)', type: 'checkbox', value: !!emp?.registry_exempt },
+      { name: 'registry_exempt_reason', label: 'Motivo de la excepción (obligatorio si está exceptuada)', value: emp?.registry_exempt_reason, maxlength: 255 });
+    if (!isNew) fields.push(
+      { name: 'active', label: 'Persona activa (desmarca para dar de baja)', type: 'checkbox', value: !!emp.active },
+      { name: 'ended_on', label: 'Fecha de baja (si está dada de baja; el registro se conserva 1 año más)', type: 'date', value: emp.ended_on });
     formDialog({
       title: isNew ? 'Nueva persona' : 'Editar persona', fields,
       onSubmit: async (v) => {
-        const body = { ...v, curp: v.curp.trim().toUpperCase(), schedule_id: v.schedule_id || undefined };
+        const body = { ...v, curp: v.curp.trim().toUpperCase(), department_id: v.department_id || undefined, schedule_id: v.schedule_id || undefined };
         if (isNew) await api('POST', '/api/admin/employees', body); else await api('PUT', `/api/admin/employees/${emp.id}`, body);
         go('employees');
       },
     });
+  }
+  async function employeePin(emp) {
+    if (!confirm(`${emp.has_pin ? 'Esto reemplaza el PIN actual de' : 'Generar un PIN para'} ${emp.full_name}?\n\nCon el PIN la persona consulta sus registros y pide correcciones desde el checador.`)) return;
+    const r = await api('POST', `/api/admin/employees/${emp.id}/pin`);
+    infoDialog(`PIN de ${emp.full_name}`,
+      h('p', null, 'Entrégalo en privado. Por seguridad solo se muestra ahora y no se puede volver a consultar:'),
+      h('div', { class: 'pin-big' }, r.pin),
+      h('p', { class: 'muted' }, 'Se bloquea 15 minutos tras 5 intentos fallidos. Si lo olvida, genera uno nuevo.'));
+    go('employees');
   }
   async function employeeSchedules(emp) {
     const list = await api('GET', `/api/admin/employees/${emp.id}/schedules`);
@@ -285,7 +343,7 @@
       out.replaceChildren(table([
         { label: 'Fecha y hora', render: (r) => fmtDT(r.punched_at) }, { label: 'No.', key: 'employee_code' }, { label: 'Nombre', key: 'full_name' },
         { label: 'Checada', render: (r) => TYPE_LABEL[r.punch_type] },
-        { label: 'Origen', render: (r) => r.source === 'manual' ? badge('Manual · ' + (r.created_by || ''), 'warn') : 'Checador' },
+        { label: 'Origen', render: (r) => r.source === 'manual' ? badge('Manual · ' + (r.created_by || ''), 'warn') : (r.clock_name || 'Checador') },
         { label: 'Foto', render: (r) => r.has_photo ? h('button', { class: 'small', onclick: () => infoDialog('Foto de verificación', h('p', { class: 'muted' }, `${r.full_name} · ${fmtDT(r.punched_at)}`), h('img', { src: `/api/admin/punches/${r.id}/photo`, alt: 'Foto de verificación', style: 'max-width:100%;border-radius:8px' })) }, 'Ver') : (r.photo_requested ? badge('Sin foto', 'bad') : '') },
         { label: 'Nota', render: (r) => r.voided ? `ANULADA: ${r.voided_reason}` : (r.note || '') },
         { label: '', render: (r) => (!r.voided && canWrite()) ? h('button', { class: 'small danger', onclick: () => voidPunch(r, load) }, 'Anular') : null },
@@ -322,11 +380,12 @@
     await loadLists();
     const today = todayLocal();
     const empSel = h('select', null, h('option', { value: '' }, 'Todas las personas activas'), state.employees.map((e) => h('option', { value: e.id }, `${e.employee_code} · ${e.full_name}`)));
+    const deptSel = selectEl(deptOptions('Todos los departamentos'), '');
     const from = h('input', { type: 'date', value: addDaysStr(today, -13) });
     const to = h('input', { type: 'date', value: today });
     const out = h('div');
     const links = h('div', { class: 'toolbar' });
-    const qs = () => { const q = new URLSearchParams({ from: from.value, to: to.value }); if (empSel.value) q.set('employee_id', empSel.value); return q; };
+    const qs = () => { const q = new URLSearchParams({ from: from.value, to: to.value }); if (empSel.value) q.set('employee_id', empSel.value); if (deptSel.value) q.set('department_id', deptSel.value); return q; };
     const run = async () => {
       out.replaceChildren(h('p', { class: 'muted' }, 'Calculando…'));
       try {
@@ -341,7 +400,7 @@
       } catch (e) { out.replaceChildren(h('div', { class: 'error' }, e.message)); }
     };
     $('main').replaceChildren(h('div', { class: 'toolbar' }, h('h2', null, 'Reportes de horas y cumplimiento')),
-      h('div', { class: 'row', style: 'margin-bottom:1rem' }, h('div', { class: 'field' }, h('label', null, 'Persona'), empSel), h('div', { class: 'field' }, h('label', null, 'Desde'), from), h('div', { class: 'field' }, h('label', null, 'Hasta'), to), h('button', { class: 'primary', onclick: run }, 'Generar')),
+      h('div', { class: 'row', style: 'margin-bottom:1rem' }, h('div', { class: 'field' }, h('label', null, 'Departamento'), deptSel), h('div', { class: 'field' }, h('label', null, 'Persona'), empSel), h('div', { class: 'field' }, h('label', null, 'Desde'), from), h('div', { class: 'field' }, h('label', null, 'Hasta'), to), h('button', { class: 'primary', onclick: run }, 'Generar')),
       links, out);
     await run();
   };
@@ -429,17 +488,20 @@
   VIEWS.users = async () => {
     const rows = await api('GET', '/api/admin/users');
     $('main').replaceChildren(h('div', { class: 'toolbar' }, h('h2', null, 'Usuarios del panel'), h('button', { class: 'primary', onclick: () => userForm() }, '+ Nuevo usuario')),
-      table([{ label: 'Usuario', key: 'username' }, { label: 'Nombre', key: 'full_name' }, { label: 'Rol', render: (u) => u.role === 'admin' ? 'Administrador' : 'Solo consulta' },
+      table([{ label: 'Usuario', key: 'username' }, { label: 'Nombre', key: 'full_name' }, { label: 'Rol', render: (u) => ({ admin: 'Administrador', viewer: 'Solo consulta', manager: 'Jefe de área' })[u.role] },
+        { label: 'Departamento', render: (u) => u.department || '' },
         { label: 'Estado', render: (u) => u.active ? badge('Activo', 'ok') : badge('Inactivo') }, { label: '', render: (u) => h('button', { class: 'small', onclick: () => userForm(u) }, 'Editar') }], rows));
   };
-  function userForm(u) {
+  async function userForm(u) {
     const isNew = !u;
+    if (!state.departments.length) state.departments = await api('GET', '/api/org/departments');
     formDialog({
       title: isNew ? 'Nuevo usuario' : `Editar ${u.username}`,
       fields: [
         ...(isNew ? [{ name: 'username', label: 'Usuario', required: true, maxlength: 50 }] : []),
         { name: 'full_name', label: 'Nombre', value: u?.full_name, required: true, maxlength: 120 },
-        { name: 'role', label: 'Rol', type: 'select', value: u?.role || 'admin', options: [{ value: 'admin', label: 'Administrador (puede modificar todo)' }, { value: 'viewer', label: 'Solo consulta (puede ver reportes y checadas)' }] },
+        { name: 'role', label: 'Rol', type: 'select', value: u?.role || 'admin', options: [{ value: 'admin', label: 'Administrador (puede modificar todo)' }, { value: 'viewer', label: 'Solo consulta (puede ver reportes y checadas)' }, { value: 'manager', label: 'Jefe de área (ve su departamento y aprueba incidencias)' }] },
+        { name: 'department_id', label: 'Departamento (solo para jefe de área)', type: 'select', value: u?.department_id ?? '', options: [{ value: '', label: '— Ninguno —' }, ...state.departments.map((d) => ({ value: d.id, label: `${'— '.repeat(d.depth)}${d.name}` }))] },
         { name: 'password', label: isNew ? 'Contraseña (mínimo 10 caracteres)' : 'Nueva contraseña (déjala vacía para no cambiarla)', type: 'password', required: isNew },
         ...(isNew ? [] : [{ name: 'active', label: 'Usuario activo', type: 'checkbox', value: !!u.active }]),
       ],
@@ -456,5 +518,14 @@
   };
 
   $('dlg').addEventListener('close', () => { $('dlg').style.width = ''; });
-  boot();
+
+  // API interna para los módulos (admin-org.js, admin-hr.js, admin-reports.js)
+  const deptOptions = (blank = '— Todos —') => [{ value: '', label: blank }, ...state.departments.map((d) => ({ value: d.id, label: `${'— '.repeat(d.depth)}${d.name}` }))];
+  const empOptions = (onlyActive = true) => state.employees.filter((e) => !onlyActive || e.active).map((e) => ({ value: e.id, label: `${e.employee_code} · ${e.full_name}` }));
+  const selectEl = (opts, value) => h('select', null, opts.map((o) => h('option', { value: o.value, selected: String(o.value) === String(value ?? '') }, o.label)));
+  window.CC = {
+    $, h, api, state, canWrite, isAdmin, isManager, fmtDT, hrs, DAYS, DAY_S, TYPE_LABEL, todayLocal, addDaysStr, toast,
+    formDialog, infoDialog, table, badge, go, loadLists, VIEWS, deptOptions, empOptions, selectEl,
+    start: () => boot(),
+  };
 })();
