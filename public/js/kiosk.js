@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const $ = (id) => document.getElementById(id);
-  const steps = ['step-curp', 'step-action', 'step-photo', 'step-done'];
+  const steps = ['step-curp', 'step-action', 'step-photo', 'step-done', 'step-mine', 'step-records'];
   let tz = 'America/Mexico_City';
   let offsetMs = 0; // diferencia servidor - dispositivo, para mostrar la hora del servidor
   let session = null; // { challenge, photoRequired, employee }
@@ -9,16 +9,30 @@
   let photoData = null;
   let pendingType = null;
   let doneTimer = null;
+  let correctionDays = 15;
+  let workerToken = null;
+
+  // Activación del punto de checado: /?r=TOKEN se guarda en este dispositivo y se quita de la barra de direcciones
+  let clockToken = '';
+  try {
+    const u = new URL(location.href);
+    const t = u.searchParams.get('r');
+    if (t) { localStorage.setItem('cc_clock_token', t); u.searchParams.delete('r'); history.replaceState(null, '', u.pathname + u.search); }
+    clockToken = localStorage.getItem('cc_clock_token') || '';
+  } catch (e) { /* almacenamiento no disponible: el dispositivo queda sin registrar */ }
+  let clockAuthorized = true;
 
   function show(id) {
     steps.forEach((s) => $(s).classList.toggle('hidden', s !== id));
-    if (id === 'step-curp') { $('curp').value = ''; $('curp').focus(); }
+    if (id === 'step-curp') { $('curp').value = ''; $('curp').focus(); $('mine-link').classList.toggle('hidden', !clockAuthorized); }
   }
 
   async function api(url, body) {
+    const headers = body ? { 'Content-Type': 'application/json' } : {};
+    if (clockToken) headers['X-Clock-Token'] = clockToken;
     const r = await fetch(url, {
       method: body ? 'POST' : 'GET',
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      headers,
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = await r.json().catch(() => ({}));
@@ -44,6 +58,12 @@
       offsetMs = new Date(c.now).getTime() - (t0 + t1) / 2;
       tz = c.tz;
       $('company').textContent = c.company;
+      clockAuthorized = c.authorized !== false;
+      $('clock-name').textContent = c.clock ? `${c.clock.name}${c.clock.location ? ' · ' + c.clock.location : ''}` : '';
+      $('unauth').classList.toggle('hidden', clockAuthorized);
+      $('curp-btn').disabled = !clockAuthorized;
+      if (!clockAuthorized) { clockToken && localStorage.removeItem('cc_clock_token'); }
+      correctionDays = c.correctionDays || 15;
       document.title = `${c.company} · Reloj checador`;
       $('photo-notice').textContent =
         `Tu foto se usa únicamente para verificar tu identidad y se conserva ${c.photoRetentionDays} días.`;
@@ -171,8 +191,47 @@
       if (/expiró/.test(err.message)) setTimeout(reset, 2500);
     }
   }
-  function reset() { clearTimeout(doneTimer); stopCamera(); session = null; photoData = null; show('step-curp'); }
+  function reset() { workerToken = null; clearTimeout(doneTimer); stopCamera(); session = null; photoData = null; show('step-curp'); }
   $('done-btn').addEventListener('click', reset);
+
+  // ---- Consulta de mis registros y solicitud de corrección (LFT art. 132 fr. XXXIV) ----
+  const fmt = (iso) => new Intl.DateTimeFormat('es-MX', { timeZone: tz, dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso));
+  $('mine-link').addEventListener('click', () => { $('mine-error').textContent = ''; $('mine-pin').value = ''; $('mine-curp').value = ''; show('step-mine'); $('mine-curp').focus(); });
+  $('mine-cancel').addEventListener('click', reset);
+  $('mine-curp').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
+  $('mine-pin').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6); });
+  $('mine-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('mine-error').textContent = '';
+    try {
+      const r = await api('/api/kiosk/my-records', { curp: $('mine-curp').value, pin: $('mine-pin').value });
+      workerToken = r.token;
+      $('rec-hello').textContent = `${r.employee.name} · últimos 30 días`;
+      const box = $('rec-list'); box.replaceChildren();
+      if (!r.punches.length) box.textContent = 'No hay checadas en los últimos 30 días.';
+      r.punches.forEach((p) => {
+        const row = document.createElement('div');
+        row.className = 'rec-row' + (p.voided ? ' rec-void' : '');
+        row.textContent = `${fmt(p.at)} · ${p.label}${p.source === 'MANUAL' ? ' (captura manual)' : ''}${p.voided ? ` — anulada: ${p.voidedReason || ''}` : ''}`;
+        box.appendChild(row);
+      });
+      $('corr-days').textContent = r.correctionDays || correctionDays;
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+      $('corr-date').value = today; $('corr-date').max = today;
+      $('corr-desc').value = ''; $('corr-error').textContent = ''; $('corr-ok').textContent = '';
+      show('step-records');
+    } catch (err) { $('mine-error').textContent = err.message; $('mine-pin').value = ''; }
+  });
+  $('corr-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('corr-error').textContent = ''; $('corr-ok').textContent = '';
+    try {
+      await api('/api/kiosk/correction', { token: workerToken, work_date: $('corr-date').value, description: $('corr-desc').value });
+      $('corr-ok').textContent = 'Solicitud enviada. Administración la atenderá y no necesitas hacer nada más.';
+      $('corr-desc').value = '';
+    } catch (err) { $('corr-error').textContent = err.message; }
+  });
+  $('rec-close').addEventListener('click', () => { workerToken = null; reset(); });
 
   // Inactividad: regresar a la captura de CURP
   let idle;

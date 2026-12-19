@@ -6,7 +6,10 @@ const fs = require('fs');
 const { pool, audit } = require('../db');
 const config = require('../config');
 const { wrap, httpError, requireAuth, writeNeedsAdmin, onlyAdmin } = require('../middleware');
-const { zonedToUtc } = require('../lib/tz');
+const { zonedToUtc, localParts } = require('../lib/tz');
+const crypto = require('crypto');
+const { insertPunch } = require('../services/punches');
+const { scopeOf, scopeSql, employeeInScope } = require('../services/scope');
 
 const router = express.Router();
 router.use(requireAuth, writeNeedsAdmin);
@@ -24,57 +27,103 @@ const str = (v, max, name, required = true) => {
 
 // ------------------------------------------------------------------ Personas
 router.get('/employees', wrap(async (req, res) => {
+  const scope = await scopeOf(req.admin);
+  const [cond, args] = scopeSql(scope, 'e');
   const [rows] = await pool.query(
-    `SELECT e.id, e.employee_code, e.curp, e.full_name, e.department, e.hired_on, e.active,
+    `SELECT e.id, e.employee_code, e.curp, e.full_name, e.department_id, COALESCE(d.name, e.department) AS department,
+            e.job_title, e.hired_on, e.ended_on, e.active, e.registry_exempt, e.registry_exempt_reason,
+            (e.pin_hash IS NOT NULL) AS has_pin,
             (SELECT s.name FROM employee_schedules es JOIN schedules s ON s.id = es.schedule_id
               WHERE es.employee_id = e.id AND es.valid_from <= CURDATE() AND (es.valid_to IS NULL OR es.valid_to >= CURDATE())
               ORDER BY es.valid_from DESC, es.id DESC LIMIT 1) AS schedule_name
-       FROM employees e ORDER BY e.active DESC, e.full_name`);
+       FROM employees e LEFT JOIN departments d ON d.id = e.department_id
+      WHERE ${cond} ORDER BY e.active DESC, e.full_name`, args);
   res.json(rows);
 }));
 
-function employeeBody(b) {
+async function employeeBody(b) {
   const curp = str(b.curp, 18, 'CURP').toUpperCase();
   if (!CURP_RE.test(curp)) throw httpError(400, 'La CURP no tiene un formato válido');
   const hired = b.hired_on ? String(b.hired_on) : null;
   if (hired && !DATE_RE.test(hired)) throw httpError(400, 'Fecha de ingreso inválida');
+  const ended = b.ended_on ? String(b.ended_on) : null;
+  if (ended && !DATE_RE.test(ended)) throw httpError(400, 'Fecha de baja inválida');
+  if (hired && ended && ended < hired) throw httpError(400, 'La baja es anterior al ingreso');
+  let deptId = null; let deptName = null;
+  if (b.department_id) {
+    const [d] = await pool.query('SELECT id, name FROM departments WHERE id = ?', [b.department_id]);
+    if (!d.length) throw httpError(400, 'Departamento inexistente');
+    deptId = d[0].id; deptName = d[0].name;
+  }
+  const exempt = b.registry_exempt ? 1 : 0;
+  const reason = exempt ? str(b.registry_exempt_reason, 255, 'El motivo de la exención del registro') : null;
   return {
     employee_code: str(b.employee_code, 30, 'Número de empleado'),
     curp,
     full_name: str(b.full_name, 150, 'Nombre'),
-    department: str(b.department, 100, 'Departamento', false),
-    hired_on: hired,
+    department_id: deptId, department: deptName,
+    job_title: str(b.job_title, 100, 'Puesto', false),
+    hired_on: hired, ended_on: ended,
+    registry_exempt: exempt, registry_exempt_reason: reason,
     active: b.active === undefined ? 1 : (b.active ? 1 : 0),
   };
 }
 
+const todayLocal = () => localParts(new Date(), config.tz).dateStr;
+
 router.post('/employees', wrap(async (req, res) => {
-  const e = employeeBody(req.body);
+  const e = await employeeBody(req.body);
   const [r] = await pool.query(
-    'INSERT INTO employees (employee_code, curp, full_name, department, hired_on, active) VALUES (?,?,?,?,?,?)',
-    [e.employee_code, e.curp, e.full_name, e.department, e.hired_on, e.active]);
-  if (req.body.schedule_id) {
-    await pool.query('INSERT INTO employee_schedules (employee_id, schedule_id, valid_from) VALUES (?,?,CURDATE())',
-      [r.insertId, Number(req.body.schedule_id)]);
+    `INSERT INTO employees (employee_code, curp, full_name, department_id, department, job_title, hired_on,
+                            registry_exempt, registry_exempt_reason, active) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+    [e.employee_code, e.curp, e.full_name, e.department_id, e.department, e.job_title, e.hired_on,
+      e.registry_exempt, e.registry_exempt_reason, e.active]);
+  let scheduleId = req.body.schedule_id ? Number(req.body.schedule_id) : null;
+  if (!scheduleId && e.department_id) { // horario predeterminado del departamento
+    const [d] = await pool.query('SELECT default_schedule_id FROM departments WHERE id = ?', [e.department_id]);
+    scheduleId = d[0] && d[0].default_schedule_id;
+  }
+  if (scheduleId) {
+    await pool.query('INSERT INTO employee_schedules (employee_id, schedule_id, valid_from) VALUES (?,?,?)',
+      [r.insertId, scheduleId, e.hired_on && e.hired_on > todayLocal() ? e.hired_on : todayLocal()]);
   }
   await audit(req.admin.id, 'create', 'employee', r.insertId, { code: e.employee_code, name: e.full_name });
   res.status(201).json({ id: r.insertId });
 }));
 
 router.put('/employees/:id', wrap(async (req, res) => {
-  const e = employeeBody(req.body);
+  const e = await employeeBody(req.body);
+  const endedOn = e.active ? null : (e.ended_on || todayLocal());
   const [r] = await pool.query(
-    'UPDATE employees SET employee_code=?, curp=?, full_name=?, department=?, hired_on=?, active=? WHERE id=?',
-    [e.employee_code, e.curp, e.full_name, e.department, e.hired_on, e.active, req.params.id]);
+    `UPDATE employees SET employee_code=?, curp=?, full_name=?, department_id=?, department=?, job_title=?, hired_on=?,
+            ended_on=?, registry_exempt=?, registry_exempt_reason=?, active=? WHERE id=?`,
+    [e.employee_code, e.curp, e.full_name, e.department_id, e.department, e.job_title, e.hired_on,
+      endedOn, e.registry_exempt, e.registry_exempt_reason, e.active, req.params.id]);
   if (!r.affectedRows) throw httpError(404, 'Persona no encontrada');
-  await audit(req.admin.id, 'update', 'employee', req.params.id, { code: e.employee_code, active: e.active });
+  await audit(req.admin.id, 'update', 'employee', req.params.id, { code: e.employee_code, active: e.active, department_id: e.department_id });
   res.json({ ok: true });
 }));
 
-// Las personas no se eliminan (hay checadas históricas): se desactivan.
+// Las personas no se eliminan (hay checadas históricas y el registro se conserva 1 año tras la baja): se dan de baja.
 router.delete('/employees/:id', wrap(async (req, res) => {
-  await pool.query('UPDATE employees SET active = 0 WHERE id = ?', [req.params.id]);
+  await pool.query('UPDATE employees SET active = 0, ended_on = COALESCE(ended_on, ?) WHERE id = ?', [todayLocal(), req.params.id]);
   await audit(req.admin.id, 'deactivate', 'employee', req.params.id);
+  res.json({ ok: true });
+}));
+
+// PIN de consulta: se genera aleatorio, se muestra una sola vez y se guarda cifrado.
+router.post('/employees/:id/pin', wrap(async (req, res) => {
+  const pin = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+  const [r] = await pool.query(
+    'UPDATE employees SET pin_hash = ?, pin_failed = 0, pin_locked_until = NULL WHERE id = ?',
+    [await bcrypt.hash(pin, 10), req.params.id]);
+  if (!r.affectedRows) throw httpError(404, 'Persona no encontrada');
+  await audit(req.admin.id, 'reset_pin', 'employee', req.params.id);
+  res.json({ pin });
+}));
+router.delete('/employees/:id/pin', wrap(async (req, res) => {
+  await pool.query('UPDATE employees SET pin_hash = NULL, pin_failed = 0, pin_locked_until = NULL WHERE id = ?', [req.params.id]);
+  await audit(req.admin.id, 'revoke_pin', 'employee', req.params.id);
   res.json({ ok: true });
 }));
 
@@ -190,9 +239,12 @@ router.delete('/schedules/:id', wrap(async (req, res) => {
 
 // ------------------------------------------------------------------ Checadas
 router.get('/punches', wrap(async (req, res) => {
-  const { employee_id, from, to } = req.query;
-  const where = []; const args = [];
+  const { employee_id, from, to, clock_id } = req.query;
+  const scope = await scopeOf(req.admin);
+  const [scopeCond, scopeArgs] = scopeSql(scope, 'e');
+  const where = [scopeCond]; const args = [...scopeArgs];
   if (employee_id) { where.push('p.employee_id = ?'); args.push(employee_id); }
+  if (clock_id) { where.push('p.clock_id = ?'); args.push(clock_id); }
   if (from && DATE_RE.test(from)) { where.push('p.punched_at >= ?'); args.push(zonedToUtc(from, '00:00:00', config.tz)); }
   if (to && DATE_RE.test(to)) {
     const [y, m, d] = to.split('-').map(Number);
@@ -201,10 +253,12 @@ router.get('/punches', wrap(async (req, res) => {
   }
   const [rows] = await pool.query(
     `SELECT p.id, p.employee_id, e.employee_code, e.full_name, p.punch_type, p.punched_at, p.source,
-            p.photo_requested, (p.photo_path IS NOT NULL) AS has_photo, p.note, p.voided, p.voided_reason, a.username AS created_by
+            p.photo_requested, (p.photo_path IS NOT NULL) AS has_photo, p.note, p.voided, p.voided_reason,
+            a.username AS created_by, c.name AS clock_name
        FROM punches p JOIN employees e ON e.id = p.employee_id
        LEFT JOIN admins a ON a.id = p.created_by
-       ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+       LEFT JOIN clocks c ON c.id = p.clock_id
+      WHERE ${where.join(' AND ')}
       ORDER BY p.punched_at DESC, p.id DESC LIMIT 1000`, args);
   res.json(rows.map((r) => ({ ...r, punched_at: new Date(r.punched_at).toISOString() })));
 }));
@@ -220,11 +274,9 @@ router.post('/punches', wrap(async (req, res) => {
   if (!e.length) throw httpError(404, 'Persona no encontrada');
   const at = zonedToUtc(m[1], `${m[2]}:${m[3] || '00'}`, config.tz);
   if (at.getTime() > Date.now() + 5 * 60_000) throw httpError(400, 'No se puede capturar una checada futura');
-  const [r] = await pool.query(
-    `INSERT INTO punches (employee_id, punch_type, punched_at, source, note, created_by)
-     VALUES (?,?,?,?,?,?)`, [employee_id, punch_type, at, 'manual', why, req.admin.id]);
-  await audit(req.admin.id, 'manual_punch', 'punch', r.insertId, { employee_id, punch_type, at: at.toISOString(), reason: why });
-  res.status(201).json({ id: r.insertId });
+  const id = await insertPunch({ employee_id, punch_type, punched_at: at, source: 'manual', note: why, created_by: req.admin.id });
+  await audit(req.admin.id, 'manual_punch', 'punch', id, { employee_id, punch_type, at: at.toISOString(), reason: why });
+  res.status(201).json({ id });
 }));
 
 router.post('/punches/:id/void', wrap(async (req, res) => {
@@ -238,8 +290,9 @@ router.post('/punches/:id/void', wrap(async (req, res) => {
 }));
 
 router.get('/punches/:id/photo', wrap(async (req, res) => {
-  const [rows] = await pool.query('SELECT photo_path FROM punches WHERE id = ?', [req.params.id]);
+  const [rows] = await pool.query('SELECT photo_path, employee_id FROM punches WHERE id = ?', [req.params.id]);
   if (!rows.length || !rows[0].photo_path) throw httpError(404, 'Sin foto');
+  if (!(await employeeInScope(await scopeOf(req.admin), rows[0].employee_id))) throw httpError(403, 'Fuera de tu departamento');
   const full = path.resolve(config.uploadDir, rows[0].photo_path);
   if (!full.startsWith(config.uploadDir + path.sep) || !fs.existsSync(full)) throw httpError(404, 'Foto no disponible');
   res.set('Cache-Control', 'private, max-age=3600');
@@ -290,6 +343,10 @@ const SETTING_RULES = {
   week_start: (v) => Number.isInteger(+v) && +v >= 1 && +v <= 7,
   photo_retention_days: (v) => Number.isInteger(+v) && +v >= 1 && +v <= 3650,
   company_name: (v) => String(v).trim().length > 0 && String(v).length <= 100,
+  employer_name: (v) => String(v).length <= 150,
+  employer_rfc: (v) => /^[A-Za-z0-9&Ññ -]{0,30}$/.test(String(v)),
+  require_clock: (v) => ['0', '1'].includes(String(v)),
+  correction_days: (v) => Number.isInteger(+v) && +v >= 1 && +v <= 60,
 };
 
 router.put('/settings', onlyAdmin, wrap(async (req, res) => {
@@ -306,8 +363,19 @@ router.put('/settings', onlyAdmin, wrap(async (req, res) => {
 }));
 
 // ------------------------------------------------------------------ Usuarios del panel
+const ROLES = ['admin', 'viewer', 'manager'];
+async function userDept(b, role) {
+  if (role !== 'manager') return null;
+  if (!b.department_id) throw httpError(400, 'El jefe de área necesita un departamento');
+  const [d] = await pool.query('SELECT id FROM departments WHERE id = ?', [b.department_id]);
+  if (!d.length) throw httpError(400, 'Departamento inexistente');
+  return d[0].id;
+}
+
 router.get('/users', onlyAdmin, wrap(async (req, res) => {
-  const [rows] = await pool.query('SELECT id, username, full_name, role, active, created_at FROM admins ORDER BY username');
+  const [rows] = await pool.query(
+    `SELECT a.id, a.username, a.full_name, a.role, a.active, a.created_at, a.department_id, d.name AS department
+       FROM admins a LEFT JOIN departments d ON d.id = a.department_id ORDER BY a.username`);
   res.json(rows);
 }));
 
@@ -317,28 +385,30 @@ router.post('/users', onlyAdmin, wrap(async (req, res) => {
   if (!/^[a-zA-Z0-9._-]{3,50}$/.test(username)) throw httpError(400, 'Usuario: 3-50 letras, números, punto, guion');
   const pass = String(b.password || '');
   if (pass.length < 10) throw httpError(400, 'La contraseña debe tener al menos 10 caracteres');
-  const role = b.role === 'viewer' ? 'viewer' : 'admin';
+  const role = ROLES.includes(b.role) ? b.role : 'admin';
+  const dept = await userDept(b, role);
   const hash = await bcrypt.hash(pass, 11);
-  const [r] = await pool.query('INSERT INTO admins (username, password_hash, full_name, role) VALUES (?,?,?,?)',
-    [username, hash, str(b.full_name, 120, 'Nombre'), role]);
-  await audit(req.admin.id, 'create', 'admin', r.insertId, { username, role });
+  const [r] = await pool.query('INSERT INTO admins (username, password_hash, full_name, role, department_id) VALUES (?,?,?,?,?)',
+    [username, hash, str(b.full_name, 120, 'Nombre'), role, dept]);
+  await audit(req.admin.id, 'create', 'admin', r.insertId, { username, role, department_id: dept });
   res.status(201).json({ id: r.insertId });
 }));
 
 router.put('/users/:id', onlyAdmin, wrap(async (req, res) => {
   const b = req.body || {};
-  const role = b.role === 'viewer' ? 'viewer' : 'admin';
+  const role = ROLES.includes(b.role) ? b.role : 'admin';
   const active = b.active ? 1 : 0;
   if (Number(req.params.id) === req.admin.id && (!active || role !== 'admin')) {
     throw httpError(400, 'No puedes quitarte tu propio acceso de administrador');
   }
-  await pool.query('UPDATE admins SET full_name=?, role=?, active=? WHERE id=?',
-    [str(b.full_name, 120, 'Nombre'), role, active, req.params.id]);
+  const dept = await userDept(b, role);
+  await pool.query('UPDATE admins SET full_name=?, role=?, active=?, department_id=? WHERE id=?',
+    [str(b.full_name, 120, 'Nombre'), role, active, dept, req.params.id]);
   if (b.password) {
     if (String(b.password).length < 10) throw httpError(400, 'La contraseña debe tener al menos 10 caracteres');
     await pool.query('UPDATE admins SET password_hash=? WHERE id=?', [await bcrypt.hash(String(b.password), 11), req.params.id]);
   }
-  await audit(req.admin.id, 'update', 'admin', req.params.id, { role, active, password_changed: !!b.password });
+  await audit(req.admin.id, 'update', 'admin', req.params.id, { role, active, department_id: dept, password_changed: !!b.password });
   res.json({ ok: true });
 }));
 

@@ -29,4 +29,10 @@ if (!config.jwtSecret || config.jwtSecret.startsWith('cambia-esto')) {
   config.jwtSecret = require('crypto').randomBytes(32).toString('hex');
 }
 
+// Sello de integridad de las checadas. Usa una clave propia (SEAL_SECRET) para poder rotar JWT_SECRET sin invalidarlos.
+config.sealSecret = process.env.SEAL_SECRET || config.jwtSecret;
+if (!process.env.SEAL_SECRET && process.env.NODE_ENV === 'production') {
+  console.warn('AVISO: define SEAL_SECRET en .env; mientras tanto el sello de checadas usa JWT_SECRET.');
+}
+
 module.exports = config;
